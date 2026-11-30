@@ -1,0 +1,319 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  recruiter
+  interviewer
+}
+
+enum JobStatus {
+  open
+  closed
+}
+
+enum ApplicationStage {
+  applied
+  screening
+  interview
+  offer
+  hired
+  rejected
+  withdrawn
+}
+
+enum ResumeProcessingStatus {
+  pending
+  processing
+  completed
+  failed
+}
+
+enum AuditAction {
+  application_created
+  candidate_edited
+  resume_uploaded
+  resume_processing_status_changed
+  stage_changed
+  interviewer_assigned
+  feedback_submitted
+  rejection_recorded
+  government_id_added
+  application_withdrawn
+  application_hired
+}
+
+enum NotificationType {
+  interviewer_assignment
+  interviewer_summary
+  recruiter_stale_summary
+}
+
+// Organisations
+model Organisation {
+  id              String         @id @default(uuid())
+  name            String
+  timezone        String         @default("UTC")
+  staleThresholdDays Int          @default(5)
+  created_at      DateTime       @default(now())
+  updated_at      DateTime       @updatedAt
+
+  users           User[]
+  jobs            Job[]
+  candidates      Candidate[]
+  applications    Application[]
+  interviews      InterviewAssignment[]
+  feedbacks       Feedback[]
+  stageHistory    ApplicationStageHistory[]
+  auditLogs       AuditLog[]
+  webhooks        Webhook[]
+  webhookDeliveries WebhookDelivery[]
+  notifications   Notification[]
+}
+
+// Users
+model User {
+  id            String   @id @default(uuid())
+  organisationId String
+  fullName      String
+  email         String
+  passwordHash  String
+  role          Role     // admin, recruiter, interviewer
+  timezone      String   @default("UTC")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  organisation       Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  ownedApplications  Application[]
+  assignedInterviews InterviewAssignment[] @relation("InterviewerAssignments")
+  assignedByMe       InterviewAssignment[] @relation("AssignedByUsers")
+  interviewRatings   Feedback[]            @relation("InterviewerFeedbacks")
+  auditLogs          AuditLog[]
+  notifications      Notification[]
+
+  @@unique([organisationId, email])
+  @@index([organisationId])
+}
+
+// Jobs
+model Job {
+  id           String      @id @default(uuid())
+  organisationId String
+  title        String
+  department   String?
+  jobFamily    String?
+  description  String?
+  status       JobStatus   @default(open)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  organisation Organisation            @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  applications Application[]
+}
+
+// Candidates
+model Candidate {
+  id                           String               @id @default(uuid())
+  organisationId               String
+  fullName                     String?
+  email                        String?
+  phone                        String?
+  skills                       Json
+  jobFamily                    String?
+  extractionConfidence         Json
+  resumeStorageKey             String?
+  resumeFilename               String?
+  resumeProcessingStatus       ResumeProcessingStatus @default(pending)
+  resumeProcessingError        String?
+  createdAt                    DateTime             @default(now())
+  updatedAt                    DateTime             @updatedAt
+
+  organisation                 Organisation          @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  applications                 Application[]
+}
+
+// Applications
+model Application {
+  id                         String                 @id @default(uuid())
+  organisationId             String
+  candidateId                String
+  jobId                      String
+  ownerRecruiterId           String
+  currentStage               ApplicationStage       @default(applied)
+  rejectionReason            String?
+  governmentIdEncrypted      String?
+  stageChangedAt             DateTime?              @default(now())
+  createdAt                  DateTime               @default(now())
+  updatedAt                  DateTime               @updatedAt
+
+  organisation                Organisation           @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  candidate                   Candidate               @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  job                        Job                     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  ownerRecruiter             User                    @relation(fields: [ownerRecruiterId], references: [id], onDelete: Cascade)
+  assignments                 InterviewAssignment[]
+  feedbacks                   Feedback[]
+  stageHistory               ApplicationStageHistory[]
+  auditLogs                  AuditLog[]
+
+  @@index([organisationId])
+  @@index([organisationId, currentStage])
+  @@index([organisationId, jobId])
+  @@index([organisationId, ownerRecruiterId])
+  @@index([organisationId, stageChangedAt])
+  @@index([candidateId])
+  @@index([jobId])
+}
+
+// Interview Assignments
+model InterviewAssignment {
+  id           String       @id @default(uuid())
+  organisationId String
+  applicationId String
+  interviewerId String
+  assignedBy   String       // userId of who made the assignment
+  assignedAt   DateTime     @default(now())
+  isActive     Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  organisation    Organisation        @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  application     Application         @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  interviewer     User                @relation("InterviewerAssignments", fields: [interviewerId], references: [id])
+  assignedByUser  User                @relation("AssignedByUsers", fields: [assignedBy], references: [id])
+
+  @@unique([applicationId, interviewerId])
+  @@index([organisationId])
+  @@index([organisationId, interviewerId])
+  @@index([organisationId, isActive])
+}
+
+// Feedback
+model Feedback {
+  id            String      @id @default(uuid())
+  organisationId String
+  applicationId String
+  interviewerId String
+  score         Int         // 1-5
+  notes         String
+  submittedAt   DateTime    @default(now())
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  organisation  Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  interviewer   User          @relation("InterviewerFeedbacks", fields: [interviewerId], references: [id])
+
+  @@index([organisationId])
+  @@index([organisationId, applicationId])
+}
+
+// Application Stage History
+model ApplicationStageHistory {
+  id             String         @id @default(uuid())
+  organisationId String
+  applicationId  String
+  previousStage  ApplicationStage?
+  newStage       ApplicationStage
+  changedBy      String
+  reason         String?
+  createdAt      DateTime       @default(now())
+
+  organisation   Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  application    Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([organisationId])
+  @@index([organisationId, applicationId])
+}
+
+// Audit Logs
+model AuditLog {
+  id            String         @id @default(uuid())
+  organisationId String
+  applicationId String?
+  actorUserId   String
+  action        AuditAction
+  oldValue      Json?
+  newValue      Json?
+  metadata      Json?
+  createdAt     DateTime       @default(now())
+
+  organisation  Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  application   Application? @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  actor         User          @relation(fields: [actorUserId], references: [id])
+
+  @@index([organisationId])
+  @@index([organisationId, applicationId])
+  @@index([organisationId, actorUserId])
+}
+
+// Webhooks
+model Webhook {
+  id         String      @id @default(uuid())
+  organisationId String
+  url        String
+  secret     String?
+  events     Json        // Array of events to subscribe to
+  isActive   Boolean     @default(true)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  organisation       Organisation     @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  webhookDeliveries  WebhookDelivery[]
+
+  @@index([organisationId])
+}
+
+// Webhook Deliveries
+model WebhookDelivery {
+  id              String      @id @default(uuid())
+  organisationId  String
+  webhookId       String
+  event           String
+  payload         Json
+  status          String      // pending, succeeded, failed
+  responseCode    Int?
+  attemptCount    Int         @default(1)
+  lastError       String?
+  nextRetryAt     DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  organisation    Organisation  @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  webhook         Webhook       @relation(fields: [webhookId], references: [id])
+
+  @@index([organisationId])
+  @@index([organisationId, webhookId])
+  @@index([organisationId, status])
+  @@index([organisationId, nextRetryAt])
+}
+
+// Notifications
+model Notification {
+  id               String         @id @default(uuid())
+  organisationId   String
+  userId           String
+  type             NotificationType
+  status           String         @default("pending") // pending, sent, failed
+  payload          Json
+  scheduledAt      DateTime
+  sentAt           DateTime?
+  error            String?
+  createdAt        DateTime       @default(now())
+
+  organisation     Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user             User            @relation(fields: [userId], references: [id])
+
+  @@index([organisationId])
+  @@index([organisationId, userId])
+  @@index([organisationId, scheduledAt])
+}

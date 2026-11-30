@@ -1,0 +1,62 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color: #172820;
+  background: #f6f8f5;
+  font-family: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+  background: #f6f8f5;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  color: #172820;
+  background: #d4e6d8;
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-kestrel-line bg-white shadow-card;
+  }
+
+  .field {
+    @apply w-full rounded-xl border border-kestrel-line bg-white px-3.5 py-2.5 text-sm text-kestrel-ink outline-none transition placeholder:text-slate-400 focus:border-kestrel-leaf focus:ring-4 focus:ring-kestrel-mist;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-kestrel-forest px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-kestrel-ink focus:outline-none focus:ring-4 focus:ring-kestrel-mist disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-kestrel-line bg-white px-4 py-2.5 text-sm font-semibold text-kestrel-ink transition hover:border-kestrel-leaf hover:bg-kestrel-canvas focus:outline-none focus:ring-4 focus:ring-kestrel-mist;
+  }
+}

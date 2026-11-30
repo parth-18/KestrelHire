@@ -1,0 +1,30 @@
+John Doe
+john.doe@example.com
++1-555-1234
+
+Summary:
+Experienced Software Engineer with 5 years of experience in Node.js, TypeScript, and React development. Strong background in the full development lifecycle from design to deployment.
+
+Skills:
+- TypeScript
+- JavaScript
+- Node.js
+- React
+- SQL
+- AWS
+
+Experience:
+Senior Software Engineer at Acme Tech
+June 2020 - Present
+- Led development of customer-facing features using React and TypeScript
+- Optimized database queries resulting in 30% performance improvement
+
+Software Engineer at Tech Solutions Inc.
+March 2018 - May 2020
+- Developed scalable backend services using Node.js
+- Implemented CI/CD pipelines
+
+Education:
+Bachelor of Science in Computer Science
+University of Technology
+2014 - 2018

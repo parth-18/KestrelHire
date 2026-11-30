@@ -1,0 +1,183 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: kestrel-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-password}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-kestrel_hire}
+      MYSQL_USER: ${MYSQL_USER:-kestrel_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-local-kestrel-password}
+    ports:
+      - "${MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  minio:
+    image: rustfs/rustfs:latest
+    container_name: kestrel-object-storage
+    depends_on:
+      minio-volume-permissions:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      RUSTFS_VOLUMES: /data/rustfs{0...3}
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin-local-password}
+      RUSTFS_OBS_LOGGER_LEVEL: info
+      RUSTFS_OBS_LOG_DIRECTORY: /app/logs
+      RUSTFS_UNSAFE_BYPASS_DISK_CHECK: "true"
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data_0:/data/rustfs0
+      - minio_data_1:/data/rustfs1
+      - minio_data_2:/data/rustfs2
+      - minio_data_3:/data/rustfs3
+      - rustfs_logs:/app/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+  minio-init:
+    image: amazon/aws-cli:2.42.5
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh"]
+    command:
+      - -ec
+      - >-
+        until aws --endpoint-url http://minio:9000 s3api list-buckets >/dev/null 2>&1; do sleep 2; done;
+        aws --endpoint-url http://minio:9000 s3api create-bucket --bucket "$${S3_BUCKET}" 2>/dev/null ||
+        aws --endpoint-url http://minio:9000 s3api head-bucket --bucket "$${S3_BUCKET}"
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-minioadmin-local-password}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      AWS_EC2_METADATA_DISABLED: "true"
+      S3_BUCKET: ${S3_BUCKET:-kestrel-hire-resumes}
+    restart: "no"
+
+  minio-volume-permissions:
+    image: alpine:3.20
+    user: root
+    command: ["sh", "-c", "chown -R 10001:10001 /data /logs"]
+    volumes:
+      - minio_data_0:/data/rustfs0
+      - minio_data_1:/data/rustfs1
+      - minio_data_2:/data/rustfs2
+      - minio_data_3:/data/rustfs3
+      - rustfs_logs:/logs
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: kestrel-mailpit
+    restart: unless-stopped
+    ports:
+      - "${SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: kestrel-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: mysql://${MYSQL_USER:-kestrel_user}:${MYSQL_PASSWORD:-local-kestrel-password}@mysql:3306/${MYSQL_DATABASE:-kestrel_hire}
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-kestrel-hire-resumes}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin-local-password}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      JWT_SECRET: ${JWT_SECRET:-local-only-change-this-secret}
+      APP_URL: http://localhost:3000
+      API_URL: http://localhost:5000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${API_PORT:-5000}:5000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      db-setup:
+        condition: service_completed_successfully
+
+  db-setup:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: kestrel-db-setup
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-kestrel_user}:${MYSQL_PASSWORD:-local-kestrel-password}@mysql:3306/${MYSQL_DATABASE:-kestrel_hire}
+    command: ["sh", "-c", "npx prisma db push --schema prisma/schema.prisma --skip-generate && npm run seed"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    restart: "no"
+
+  worker:
+    build:
+      context: ./worker
+      dockerfile: Dockerfile
+    container_name: kestrel-worker
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: mysql://${MYSQL_USER:-kestrel_user}:${MYSQL_PASSWORD:-local-kestrel-password}@mysql:3306/${MYSQL_DATABASE:-kestrel_hire}
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-kestrel-hire-resumes}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin-local-password}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      JWT_SECRET: ${JWT_SECRET:-local-only-change-this-secret}
+      APP_URL: http://localhost:3000
+      API_URL: http://localhost:5000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      db-setup:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: kestrel-frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_PROXY_TARGET: http://api:5000
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - api
+
+volumes:
+  mysql_data:
+  minio_data_0:
+  minio_data_1:
+  minio_data_2:
+  minio_data_3:
+  rustfs_logs:

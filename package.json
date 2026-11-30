@@ -1,0 +1,15 @@
+{
+  "name": "kestrel-hire-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kestrel Hire - Root configuration",
+  "scripts": {
+    "dev": "docker compose up --build",
+    "build": "docker compose build",
+    "start": "docker compose up --build -d",
+    "stop": "docker compose down",
+    "restart": "docker compose restart",
+    "logs": "docker compose logs -f",
+    "reset": "docker compose down -v && docker compose up --build -d"
+  }
+}
