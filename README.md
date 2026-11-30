@@ -123,14 +123,3 @@ docker-compose.yml   Complete local stack
 Kestrel_Hire_PRD_AI_Agent.md  Product requirements and acceptance criteria
 ```
 
-## Notes and known limitations
-
-- Compose is configured for local development and evaluation, not production deployment.
-- Demo credentials and local secrets are development-only. Replace them before any shared or production deployment.
-- Résumé extraction supports text-based PDFs up to 10 MB; scanned/image-only PDFs and external OCR are out of scope. Extraction uses local PDF text extraction and heuristic matching.
-- Extraction confidence values are rule-based indicators, not calibrated probabilities.
-- Dashboard metrics are scoped by tenant and role. Stale applications use business days and the organisation threshold.
-- Webhook failures do not roll back stage changes; the worker retries eligible deliveries. Webhook payloads exclude government IDs, passwords, tokens, and résumé contents.
-- Government IDs are encrypted and available only to Admins and the owning Recruiter; they are excluded from lists and outbound notifications.
-- API strict TypeScript compilation has outstanding errors, as noted under Verification commands.
-
